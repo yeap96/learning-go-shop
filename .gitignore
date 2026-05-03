@@ -19,7 +19,7 @@ vendor/
 go.work
 
 # Environment variables
-.env
+.env-example
 
 # IDE
 .vscode/
