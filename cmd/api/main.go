@@ -14,10 +14,34 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/yeap96/learning-go-shop/internal/config"
 	"github.com/yeap96/learning-go-shop/internal/database"
+	"github.com/yeap96/learning-go-shop/internal/events"
+	"github.com/yeap96/learning-go-shop/internal/interfaces"
 	"github.com/yeap96/learning-go-shop/internal/logger"
+	"github.com/yeap96/learning-go-shop/internal/providers"
 	"github.com/yeap96/learning-go-shop/internal/server"
+	"github.com/yeap96/learning-go-shop/internal/services"
 )
 
+// @title E-Commerce API
+// @version 1.0
+// @description A modern e-commerce API built with Go, Gin, and GORM
+// @termsOfService http://swagger.io/terms/
+
+// @contact.name   Joseph Abah
+// @contact.url    http://linkedin.com/in/abahjoseph
+// @contact.email  no-email@no-email
+
+// @license.name  Apache 2.0
+// @license.url   http://www.apache.org/licenses/LICENSE-2.0.html
+
+// @host localhost:8080
+// @BasePath /api/v1
+// @schemas http https
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Type "Bearer" followed by a space and JWT token.
 func main() {
 	log := logger.New()
 	cfg, err := config.Load()
@@ -40,9 +64,31 @@ func main() {
 			log.Fatal().Msg(err.Error())
 		}
 	}(mainDB)
+	defer mainDB.Close()
+	ctx := context.Background()
+	eventPublisher, err := events.NewEventPublisher(ctx, &cfg.AWS)
+	if err != nil {
+		log.Error().Msg(err.Error())
+		return
+	}
 	gin.SetMode(cfg.Server.GinMode)
 
-	srv := server.New(cfg, db, log)
+	authService := services.NewAuthService(db, cfg, eventPublisher)
+	productService := services.NewProductService(db)
+	userService := services.NewUserService(db)
+
+	var uploadProvider interfaces.UploadProvider
+	if cfg.Upload.UploadProvider == "s3" {
+		uploadProvider = providers.NewS3Provider(cfg)
+	} else {
+		uploadProvider = providers.NewLocalUploadProvider(cfg.Upload.Path)
+	}
+
+	uploadService := services.NewUploadService(uploadProvider)
+	cartService := services.NewCartService(db)
+	orderService := services.NewOrderService(db)
+
+	srv := server.New(cfg, db, &log, authService, productService, userService, uploadService, cartService, orderService)
 	router := srv.SetupRoutes()
 	httpServer := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.Server.Port),
